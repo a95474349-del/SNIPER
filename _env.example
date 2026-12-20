@@ -7,49 +7,44 @@ MIN_QUOTE_VOLUME=3000000
 MAX_SYMBOLS=0
 # Monedas a excluir, separadas por coma
 EXCLUDE_SYMBOLS=
-# 1m 3m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d  (con muchas monedas usa 15m o mas)
-TIMEFRAME=15m
+# 1m 3m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d  (Sniper esta pensado para 3m)
+TIMEFRAME=3m
 # Velas de precalentamiento (250-1400)
-HISTORY_BARS=400
+HISTORY_BARS=600
 # binance (WebSocket) o bingx (sondeo). Si Binance bloquea la region, cambia solo a BingX
 DATA_SOURCE=binance
 # futures o spot
 BINANCE_MARKET=futures
 LOG_LEVEL=INFO
 
+# ===== ESTRATEGIA =====
+# sniper = V46 SNIPER 3m LITE (tu Pine). v46 = motor antiguo de eventos/confluencia
+STRATEGY=sniper
+# Sesgo de temporalidad superior y umbrales (valores por defecto = los del Pine)
+SNIPER_HTF=15m
+SNIPER_MIN_SCORE=70
+SNIPER_MIN_ADX=18
+# Si quieres MAS señales: baja SNIPER_MIN_SCORE a 60 o pon SNIPER_REQUIRE_HTF=false (mas ruido)
+# SNIPER_REQUIRE_HTF=true
+# SNIPER_TRIGGER_WINDOW=3
+# SNIPER_VOL_MIN_REL=1.0
+# SNIPER_MIN_PRESSURE=0.10
+# SNIPER_MAX_EXT=1.5
+# SNIPER_TP1R=1.5
+# SNIPER_TP2R=3.0
+# Porcentaje de la posicion que se cierra en TP1 (el resto va a TP2 con SL en break-even)
+TP1_PCT=50
+# Mensaje de "bot vivo" cada N minutos con motivos de bloqueo (0 = desactivado)
+HEARTBEAT_MIN=60
+
 # ===== TELEGRAM =====
 TELEGRAM_BOT_TOKEN=
 # Si esta vacio: escribe /start a tu bot y te dira tu chat_id
 TELEGRAM_CHAT_ID=
-# Signals (solo señales de entrada del bot, recomendado), Triggers, All, Off, categoria
+# (Solo estrategia v46) Triggers (solo eventos que disparan operaciones), All, Off, categoria
 # (Structure, Liquidity, Moving Averages, Divergence, MACD, ADX and DMI) o nombre exacto de evento. Se pueden combinar con coma.
-ALERT_SELECTION=Signals
+ALERT_SELECTION=Triggers
 SEND_STARTUP_MESSAGE=true
-
-# ===== ESTRATEGIA =====
-# sniper = motor del Pine "V46 SNIPER" (recomendado) | basic = version anterior
-STRATEGY=sniper
-# Temporalidad superior para el sesgo. auto = 5x en 3m (15m), 4x en 15m (1h)...
-SNIPER_HTF=auto
-# Puntuacion minima 0-100 (70 = valor del Pine)
-SNIPER_MIN_SCORE=70
-SNIPER_TRIGGER_WINDOW=3
-SNIPER_REQUIRE_HTF=true
-SNIPER_MIN_ADX=18
-SNIPER_MAX_EXTENSION=1.5
-SNIPER_MICRO_LOOKBACK=12
-SNIPER_SWING_BARS=5
-SNIPER_MIN_RISK_ATR=0.8
-SNIPER_MAX_RISK_ATR=2.5
-SNIPER_TP1_R=1.5
-SNIPER_TP2_R=3.0
-# true = 50% en TP1 + break-even + resto en TP2. SOLO paper/backtest (en modo real se cierra todo en TP1)
-PARTIAL_AT_TP1=false
-# Salida por tiempo (velas) en paper/backtest
-MAX_TRADE_BARS=60
-
-# Cada N min, si no hubo señales, avisa con el filtro que mas descarta (0 = apagado)
-HEARTBEAT_MINUTES=60
 
 # ===== OPERATIVA =====
 # false = solo señales, no opera
@@ -70,9 +65,8 @@ SL_ATR_MULT=1.5
 RR=2.0
 MAX_MARGIN_PCT=30
 MAX_OPEN_POSITIONS=3
-MAX_DAILY_TRADES=10
+MAX_DAILY_TRADES=20
 COOLDOWN_BARS=8
-# (RISK/SL/RR de abajo solo se usan con STRATEGY=basic; Sniper calcula su SL y TP)
 MIN_CONFLUENCE_LONG=60
 MIN_CONFLUENCE_SHORT=40
 # 0 = sin filtro de ADX

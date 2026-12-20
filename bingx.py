@@ -53,3 +53,7 @@ class BingX:
 
     async def order(self, **kw):
         return await self.req("POST", "/openApi/swap/v2/trade/order", kw)
+
+    async def cancel(self, symbol, order_id):
+        return await self.req("DELETE", "/openApi/swap/v2/trade/order",
+                              {"symbol": symbol, "orderId": order_id})

@@ -18,7 +18,6 @@ def sma(x, n):
 
 
 def _smooth(x, n, alpha):
-    """Media recursiva con semilla SMA (EMA/RMA). Vectorizada por bloques: ~10x más rápida que el bucle."""
     x = np.asarray(x, float)
     out = np.full(len(x), np.nan)
     s = _first_valid(x)
@@ -26,17 +25,8 @@ def _smooth(x, n, alpha):
         return out
     i0 = s + n - 1
     out[i0] = x[s:s + n].mean()
-    b = 1.0 - alpha
-    B = max(8, int(300.0 / -np.log(b)))  # evita desbordamiento de b**-k
-    pos, prev = i0 + 1, out[i0]
-    while pos < len(x):
-        y = x[pos:pos + B]
-        k = np.arange(1, len(y) + 1)
-        w = b ** (-k.astype(float))
-        seg = (b ** k.astype(float)) * (prev + alpha * np.cumsum(w * y))
-        out[pos:pos + len(y)] = seg
-        prev = seg[-1]
-        pos += len(y)
+    for i in range(i0 + 1, len(x)):
+        out[i] = alpha * x[i] + (1 - alpha) * out[i - 1]
     return out
 
 

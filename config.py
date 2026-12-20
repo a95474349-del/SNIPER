@@ -59,8 +59,8 @@ def _list(k, d):
 @dataclass
 class Config:
     symbols: list = field(default_factory=lambda: ["ALL"])
-    timeframe: str = "15m"
-    history_bars: int = 400
+    timeframe: str = "3m"
+    history_bars: int = 600
     data_source: str = "binance"
     binance_market: str = "futures"
     min_quote_volume: float = 3_000_000
@@ -70,7 +70,7 @@ class Config:
 
     tg_token: str = ""
     tg_chat: str = ""
-    alert_selection: str = "Signals"
+    alert_selection: str = "Triggers"
     startup_message: bool = True
 
     trading_enabled: bool = False
@@ -96,54 +96,24 @@ class Config:
     long_triggers: list = field(default_factory=lambda: list(DEFAULT_LONG))
     short_triggers: list = field(default_factory=lambda: list(DEFAULT_SHORT))
     params: dict = field(default_factory=dict)
-
-    # ---- Estrategia Sniper (port del Pine) ----
-    strategy: str = "sniper"          # sniper | basic
-    htf: str = "auto"                 # temporalidad superior para el sesgo
-    min_score: float = 70
-    trigger_window: int = 3
-    require_htf: bool = True
-    sn_min_adx: float = 18
-    max_ext_atr: float = 1.5
-    micro_lookback: int = 12
-    swing_bars: int = 5
-    min_risk_atr: float = 0.8
-    max_risk_atr: float = 2.5
-    tp1_r: float = 1.5
-    tp2_r: float = 3.0
-    partial: bool = False             # True: 50 % en TP1 + break-even + resto en TP2 (solo paper/backtest)
-    max_trade_bars: int = 60          # salida por tiempo (solo paper/backtest)
-    heartbeat_min: int = 60           # aviso "sin señales" con el motivo (0 = desactivado)
+    strategy: str = "sniper"
+    sniper: dict = field(default_factory=dict)
+    tp1_pct: float = 50.0
+    heartbeat_min: int = 60
 
     @property
     def bar_ms(self):
         return TF_MS[self.timeframe]
-
-    @property
-    def htf_ms(self):
-        return TF_MS[self.htf]
-
-
-def pick_htf(tf, wanted="auto"):
-    """Temporalidad superior válida: múltiplo exacto de tf. auto = la menor con >= 4x."""
-    base = TF_MS[tf]
-    if wanted in TF_MS and TF_MS[wanted] % base == 0 and TF_MS[wanted] > base:
-        return wanted
-    for ratio in (4, 2):
-        for k, ms in sorted(TF_MS.items(), key=lambda kv: kv[1]):
-            if ms % base == 0 and ms >= ratio * base:
-                return k
-    return tf
 
 
 def load() -> Config:
     c = Config()
     syms = _list("SYMBOLS", ["ALL"])
     c.symbols = ["ALL"] if any(s.upper() == "ALL" for s in syms) else [s.upper().replace("-", "") for s in syms]
-    c.timeframe = _s("TIMEFRAME", "15m")
+    c.timeframe = _s("TIMEFRAME", "3m")
     if c.timeframe not in TF_MS:
         raise SystemExit(f"TIMEFRAME inválido: {c.timeframe}. Usa uno de {list(TF_MS)}")
-    c.history_bars = max(250, min(_i("HISTORY_BARS", 400), 1400))
+    c.history_bars = max(250, min(_i("HISTORY_BARS", 600), 1400))
     c.data_source = _s("DATA_SOURCE", "binance").lower()
     c.binance_market = _s("BINANCE_MARKET", "futures").lower()
     c.min_quote_volume = _f("MIN_QUOTE_VOLUME", 3_000_000)
@@ -152,7 +122,7 @@ def load() -> Config:
     c.log_level = _s("LOG_LEVEL", "INFO").upper()
     c.tg_token = _s("TELEGRAM_BOT_TOKEN")
     c.tg_chat = _s("TELEGRAM_CHAT_ID")
-    c.alert_selection = _s("ALERT_SELECTION", "Signals")
+    c.alert_selection = _s("ALERT_SELECTION", "Triggers")
     c.startup_message = _b("SEND_STARTUP_MESSAGE", True)
     c.trading_enabled = _b("TRADING_ENABLED", False)
     c.dry_run = _b("DRY_RUN", True)
@@ -181,24 +151,27 @@ def load() -> Config:
     except json.JSONDecodeError:
         c.params = {}
     c.strategy = _s("STRATEGY", "sniper").lower()
-    if c.strategy not in ("sniper", "basic"):
-        c.strategy = "sniper"
-    c.htf = pick_htf(c.timeframe, _s("SNIPER_HTF", "auto").lower())
-    c.min_score = _f("SNIPER_MIN_SCORE", 70)
-    c.trigger_window = max(1, _i("SNIPER_TRIGGER_WINDOW", 3))
-    c.require_htf = _b("SNIPER_REQUIRE_HTF", True)
-    c.sn_min_adx = _f("SNIPER_MIN_ADX", 18)
-    c.max_ext_atr = _f("SNIPER_MAX_EXTENSION", 1.5)
-    c.micro_lookback = max(3, _i("SNIPER_MICRO_LOOKBACK", 12))
-    c.swing_bars = max(2, _i("SNIPER_SWING_BARS", 5))
-    c.min_risk_atr = _f("SNIPER_MIN_RISK_ATR", 0.8)
-    c.max_risk_atr = _f("SNIPER_MAX_RISK_ATR", 2.5)
-    c.tp1_r = _f("SNIPER_TP1_R", 1.5)
-    c.tp2_r = _f("SNIPER_TP2_R", 3.0)
-    c.partial = _b("PARTIAL_AT_TP1", False)
-    c.max_trade_bars = _i("MAX_TRADE_BARS", 60)
-    c.heartbeat_min = _i("HEARTBEAT_MINUTES", 60)
-    if c.strategy == "sniper":  # el sesgo HTF necesita ~60 velas HTF de historial
-        need = int(60 * TF_MS[c.htf] / TF_MS[c.timeframe]) + 150
-        c.history_bars = max(c.history_bars, min(need, 1400))
+    c.tp1_pct = _f("TP1_PCT", 50)
+    c.heartbeat_min = _i("HEARTBEAT_MIN", 60)
+    sn = {}
+    for key, env, conv in (("htf", "SNIPER_HTF", str), ("min_score", "SNIPER_MIN_SCORE", float),
+                           ("min_adx", "SNIPER_MIN_ADX", float), ("trigger_window", "SNIPER_TRIGGER_WINDOW", int),
+                           ("vol_min_rel", "SNIPER_VOL_MIN_REL", float),
+                           ("vol_min_pressure", "SNIPER_MIN_PRESSURE", float),
+                           ("max_extension", "SNIPER_MAX_EXT", float), ("tp1_r", "SNIPER_TP1R", float),
+                           ("tp2_r", "SNIPER_TP2R", float)):
+        if _s(env):
+            try:
+                sn[key] = conv(_s(env))
+            except ValueError:
+                pass
+    for key, env in (("require_htf", "SNIPER_REQUIRE_HTF"), ("require_ema", "SNIPER_REQUIRE_EMA"),
+                     ("vol_require_pressure", "SNIPER_REQUIRE_PRESSURE"), ("ema_cross_trigger", "SNIPER_EMA_CROSS")):
+        if _s(env):
+            sn[key] = _b(env, True)
+    try:
+        sn.update(json.loads(_s("SNIPER_PARAMS", "{}")))
+    except json.JSONDecodeError:
+        pass
+    c.sniper = sn
     return c

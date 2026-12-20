@@ -6,6 +6,14 @@ reacciones), liquidez (barridos), divergencias RSI, cruces de medias/MACD/DMI y 
 
 > ⚠️ Software, no asesoramiento financiero. Sin backtest. Empieza en `TRADING_ENABLED=false`, luego `DRY_RUN=true`, luego demo VST y solo después dinero real con poco riesgo.
 
+## Estrategia SNIPER 3m (por defecto)
+`STRATEGY=sniper` porta a Python el indicador **V46 SNIPER 3m LITE**: sesgo 15m (EMA20/50), EMA 9/20, disparadores (rebote en EMA, barrido, reacción en soporte/resistencia, ruptura con volumen, micro-barrido, VWAP, divergencia RSI en las últimas 3 velas), puntuación ≥ 70, ADX ≥ 18, volumen relativo y presión compradora real (taker-buy de Binance), anti-persecución, SL estructural (0,8–2,5 ATR), TP1 1,5R (cierra 50% y SL a break-even) y TP2 3R.
+Cada señal llega a Telegram con entrada/SL/TP1/TP2. Comandos extra: `/why [MONEDA]` (qué filtro bloquea), `/test`. Cada `HEARTBEAT_MIN` minutos manda un "bot vivo" con los motivos que más bloquean señales.
+**En Railway debes poner `TIMEFRAME=3m` y `HISTORY_BARS=600`** (si la variable antigua dice 15m, manda sobre el valor por defecto).
+
+## Por qué fallaba (`No module named v46bot`)
+La carpeta `v46bot/` no estaba en el repositorio. Esta versión es **plana**: todos los `.py` están en la raíz y se arranca con `python main.py`. No hay carpetas.
+
 ## Subir a GitHub (todos los archivos en la raíz del repo)
 1. Descomprime el ZIP y sube **todos** los archivos al repositorio (Add file → Upload files). Sustituye los antiguos.
 2. Renombra `_gitignore` → `.gitignore` si quieres (opcional). `_env.example` es solo plantilla.
@@ -23,45 +31,13 @@ Copia `_env.example` al editor Raw de **Variables** y rellena al menos `TELEGRAM
 
 ## Eventos (18)
 Structure: Bullish Breakout, Bearish Breakdown, Bullish/Bearish Retest, Support/Resistance Reaction · Liquidity: Downside/Upside Sweep · Divergence: Bullish/Bearish RSI · Moving Averages: Golden/Death Cross, Price Cross Above/Below EMA200 · MACD: Bullish/Bearish Cross · ADX and DMI: Bullish/Bearish Cross.
-`ALERT_SELECTION=Signals` (por defecto) solo avisa de las señales de entrada; `Triggers` solo avisa de los eventos que disparan operaciones; `All` avisa de todos (mucho volumen con muchas monedas).
+`ALERT_SELECTION=Triggers` (por defecto) solo avisa de los eventos que disparan operaciones; `All` avisa de todos (mucho volumen con muchas monedas).
 
-## Estrategia Sniper (por defecto, `STRATEGY=sniper`)
-Port del Pine **V46 SNIPER**. Una señal necesita a la vez: sesgo de la temporalidad superior a favor (EMA20/EMA50 del HTF,
-solo velas HTF completas) + un disparador en las últimas 3 velas (ruptura, retest, reacción, barrido, divergencia,
-micro-barrido o recuperación/pérdida de VWAP diario) + puntuación ≥ 70 + ADX ≥ 18 + vela a favor + precio no
-sobreextendido (VWAP ±2σ, 1,5 ATR sobre EMA20). SL estructural (mínimo/máximo de 5 velas, entre 0,8 y 2,5 ATR),
-TP1 = 1,5R y TP2 = 3R. Como en el Pine, solo hay una operación activa por moneda y 8 velas de enfriamiento.
-`/status` muestra las estadísticas virtuales de las señales (ganadas/perdidas y R acumulados).
-
-Diferencias con el Pine (honestas): la estructura (rupturas/retests/reacciones) es una aproximación sin estado
-(la ruptura ya exige 2 cierres, cuerpo ≥ 0,35 ATR y volumen ≥ 1,2x); las medias diarias/semanales, el medidor y la
-confluencia de 6 factores solo se usan para mostrar datos, no para decidir.
-
-## Backtest (hazlo ANTES de operar)
-```bash
-pip install -r requirements.txt
-python backtest.py --top 30 --tf 3m --bars 20000 --compare --workers 4
-python backtest.py --symbols BTCUSDT,ETHUSDT --tf 15m --bars 8000 --min-score 60,70,80
-python backtest.py --source synthetic --top 10 --tf 3m --bars 3000      # autotest sin red (debe dar ≈ 0R)
-```
-Descarga histórico de Binance (o `--source bingx`), repite exactamente la lógica del bot y muestra acierto, R medio,
-factor de beneficio y drawdown por lado, disparador, salida y puntuación, con comisiones (`FEE_PCT`). Con pocas
-operaciones (<200) el resultado es ruido. Si Binance da HTTP 451 desde tu red, ejecútalo desde otra región o con un VPN.
-
-## Estrategia básica (`STRATEGY=basic`, configurable)
+## Estrategia de trading (configurable)
 LONG con un evento de `LONG_TRIGGERS` y confluencia ≥ 60; SHORT con `SHORT_TRIGGERS` y confluencia ≤ 40; si hay ambos en la misma vela no opera. Stop = ATR × 1.5, TP = riesgo × 2, tamaño = `RISK_PCT`% del equity / distancia al stop. Si no se puede colocar SL/TP tras abrir, cierra al instante.
 
 ## Comandos de Telegram
 `/start` `/status` `/positions` `/top` (mayor y menor confluencia) `/pause` `/resume`
-
-**Diagnóstico (si no salen señales):**
-- `/diag`: historial HTF listo, última vela recibida, errores y el **embudo de filtros** (cuántas evaluaciones superan cada
-  etapa: disparador → sesgo HTF → ADX → no extendido → vela a favor → puntuación → señal) y cuál descarta más.
-- `/cand`: las 8 monedas más cerca de dar señal y qué les falta.
-- `/set min_score 60` · `/set htf off` · `/set adx 12` · `/set ext 2.5` · `/set window 5` · `/set cooldown 4` y `/get`:
-  cambian parámetros en vivo (se pierden al reiniciar; para fijarlos usa las variables de Railway).
-- Cada `HEARTBEAT_MINUTES` (60) sin señales recibes un aviso con el filtro culpable y qué `/set` probar.
-  También avisa si no llegan velas o si hay errores repetidos.
 
 ## Notas honestas
 - El código fuente original de `v46bot` no estaba en los archivos recibidos, así que esto es una **reimplementación**: la lógica es equivalente en espíritu pero **no idéntica** al Pine original (18 eventos en lugar de 35; sin Price Meter ni eventos intrabarra "Reached").
@@ -75,5 +51,4 @@ pip install -r requirements.txt
 cp _env.example .env
 python main.py
 python smoke_test.py   # prueba offline
-python backtest.py --source synthetic --top 6 --tf 3m --bars 3000
 ```

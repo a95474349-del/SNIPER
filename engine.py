@@ -23,8 +23,7 @@ ALL_EVENTS = [e for v in CATEGORIES.values() for e in v]
 
 DEFAULTS = {
     "pivot_strength": 10, "lookback": 300, "level_tol_atr": 0.5, "min_touches": 2,
-    "breakout_volume_required": True, "breakout_volume_mult": 1.2,
-    "breakout_confirm": 2, "breakout_body_atr": 0.35, "breakout_buf_atr": 0.2,
+    "breakout_volume_required": True, "breakout_volume_mult": 1.0,
     "retest_window": 25, "div_pivot": 5, "adx_len": 14, "adx_event_min": 20,
     "cooldown_bars": 8,
 }
@@ -36,7 +35,7 @@ def selected_events(selection, long_t, short_t):
         low = tok.lower()
         if low == "all":
             out |= set(ALL_EVENTS)
-        elif low in ("off", "signals"):
+        elif low == "off":
             continue
         elif low == "triggers":
             out |= set(long_t) | set(short_t)
@@ -140,29 +139,15 @@ def analyze(a, P, mem, bar_ms):
     lo_lv = cluster(l[pl], tol)
     lv = cluster(np.concatenate((h[ph], l[pl])), tol)
 
-    # Ruptura estilo Pine: N cierres consecutivos más allá del nivel + búfer, cruce fresco y calidad
-    # (cuerpo >= 0.35 ATR, vela a favor y volumen >= 1.2x la media) en alguno de esos cierres.
-    K = int(P["breakout_confirm"])
-    buf = P["breakout_buf_atr"] * A
-
-    def _quality(up):
-        for j in range(1, K + 1):
-            i = -j
-            body = abs(c[i] - o[i]) >= P["breakout_body_atr"] * A
-            dirn = c[i] > o[i] if up else c[i] < o[i]
-            vol = (not P["breakout_volume_required"]) or (
-                np.isfinite(vsma[i - 1]) and v[i] >= vsma[i - 1] * P["breakout_volume_mult"])
-            if body and dirn and vol:
-                return True
-        return False
+    vol_ok = True
+    if P["breakout_volume_required"] and np.isfinite(vsma[-1]):
+        vol_ok = v[-1] >= vsma[-1] * P["breakout_volume_mult"]
 
     for L, _ in hi_lv:
-        if all(c[-j] > L + buf for j in range(1, K + 1)) and c[-K - 1] <= L + buf and _quality(True) \
-                and _fresh(mem, ("bo_up", round(L, 8)), tnow, cd_ms):
+        if c[-2] <= L < c[-1] and vol_ok:
             ev.append(("Confirmed Bullish Breakout", f"rompe {L:.6g}"))
     for L, _ in lo_lv:
-        if all(c[-j] < L - buf for j in range(1, K + 1)) and c[-K - 1] >= L - buf and _quality(False) \
-                and _fresh(mem, ("bo_dn", round(L, 8)), tnow, cd_ms):
+        if c[-2] >= L > c[-1] and vol_ok:
             ev.append(("Confirmed Bearish Breakdown", f"rompe {L:.6g}"))
 
     W = int(P["retest_window"])
@@ -285,10 +270,8 @@ def fp(x):
     return f"{x:.6g}"
 
 
-def format_alert(sym, tf, events, res, side=None, plan=None):
+def format_alert(sym, tf, events, res, side=None):
     icon = "🟢" if res["confluence"] >= 60 else ("🔴" if res["confluence"] <= 40 else "⚪")
-    if side:
-        icon = "🟢" if side == "LONG" else "🔴"
     trend = "alcista" if res["confluence"] >= 60 else ("bajista" if res["confluence"] <= 40 else "neutral")
     lines = [f"{icon} {sym} · {tf}"]
     for name, det in events:
@@ -301,7 +284,4 @@ def format_alert(sym, tf, events, res, side=None, plan=None):
     lines.append(f"POC {fp(res['poc'])} · VAH {fp(res['vah'])} · VAL {fp(res['val'])}")
     if side:
         lines.append(f"⚡ Señal del bot: {side}")
-        if plan:
-            lines.append(f"Entrada {fp(plan['entry'])} · SL {fp(plan['sl'])} · TP1 {fp(plan['tp1'])} · TP2 {fp(plan['tp2'])}")
-            lines.append(f"Puntuación {plan['score']:.0f}/100 · {plan['trigger']}")
     return "\n".join(lines)

@@ -20,6 +20,11 @@ class Blocked(Exception):
     """Binance bloquea la región (HTTP 451/403)."""
 
 
+def est_tbv(o, h, l, c, v):
+    """Volumen comprador estimado (posición del cierre en la vela) cuando no hay dato real de taker."""
+    return v * ((c - l) / (h - l)) if h > l else v / 2
+
+
 def to_bx(s):
     return s[:-4] + "-USDT" if s.endswith("USDT") else s
 
@@ -149,13 +154,17 @@ class Feed:
             base = BN_REST[self.cfg.binance_market]
             path = "/fapi/v1/klines" if self.cfg.binance_market == "futures" else "/api/v3/klines"
             rows = await self._get(base + path, {"symbol": sym, "interval": self.tf, "limit": n})
-            arr = [[float(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])] for r in rows]
+            arr = [[float(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]),
+                    float(r[9]) if len(r) > 9 else est_tbv(float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]))]
+                   for r in rows]
         else:
             d = await self._get(BX + "/openApi/swap/v3/quote/klines",
                                 {"symbol": to_bx(sym), "interval": self.tf, "limit": min(n, 1000)})
             arr = [[float(r["time"]), float(r["open"]), float(r["high"]), float(r["low"]),
-                    float(r["close"]), float(r["volume"])] for r in d.get("data", [])]
-        arr = np.array(arr, float).reshape(-1, 6)
+                    float(r["close"]), float(r["volume"]),
+                    est_tbv(float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]), float(r["volume"]))]
+                   for r in d.get("data", [])]
+        arr = np.array(arr, float).reshape(-1, 7)
         if len(arr):
             arr = arr[np.argsort(arr[:, 0])]
             arr = arr[arr[:, 0] + self.iv <= now]
@@ -205,10 +214,13 @@ class Feed:
                     backoff = 1
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
+                            if '"x":true' not in msg.data:  # ahorra CPU: solo velas cerradas
+                                continue
                             k = json.loads(msg.data).get("data", {}).get("k")
                             if k and k.get("x"):
-                                await on_candle(k["s"], np.array(
-                                    [k["t"], k["o"], k["h"], k["l"], k["c"], k["v"]], float))
+                                o_, h_, l_, c_, v_ = (float(k[x]) for x in ("o", "h", "l", "c", "v"))
+                                tb = float(k["V"]) if k.get("V") is not None else est_tbv(o_, h_, l_, c_, v_)
+                                await on_candle(k["s"], np.array([k["t"], o_, h_, l_, c_, v_, tb], float))
                         elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                             break
             except aiohttp.WSServerHandshakeError as e:

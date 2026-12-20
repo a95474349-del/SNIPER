@@ -1,11 +1,12 @@
 """Prueba offline con datos sintéticos: python smoke_test.py"""
 import asyncio
+import time
+
 import numpy as np
 
 import config
 import engine
 import sniper
-import sim
 from trader import Trader
 
 
@@ -14,52 +15,68 @@ class N:
     def send(self, t, chat=None): self.msgs.append(t)
 
 
-def synth(n=700, seed=1, bar=180_000):
+def synth(n=900, seed=1, bar=180_000):
     r = np.random.default_rng(seed)
-    c = 100 * np.exp(np.cumsum(r.normal(0, 0.004, n) + 0.0004 * np.sin(np.arange(n) / 30)))
+    c = 100 * np.exp(np.cumsum(r.normal(0, 0.0025, n) + 0.0006 * np.sin(np.arange(n) / 40)))
     o = np.concatenate(([c[0]], c[:-1]))
-    h = np.maximum(o, c) * (1 + r.uniform(0, 0.004, n))
-    l = np.minimum(o, c) * (1 - r.uniform(0, 0.004, n))
-    v = r.uniform(100, 1000, n)
+    h = np.maximum(o, c) * (1 + r.uniform(0, 0.0025, n))
+    l = np.minimum(o, c) * (1 - r.uniform(0, 0.0025, n))
+    v = r.uniform(100, 1000, n) * (1 + 2 * (r.random(n) > 0.9))
+    tb = v * np.clip(0.5 + 0.35 * np.sign(c - o) * r.random(n) + r.normal(0, 0.1, n), 0, 1)
     t = 1_700_000_000_000 + np.arange(n) * bar
-    return np.column_stack((t, o, h, l, c, v))
+    return np.column_stack((t, o, h, l, c, v, tb))
 
 
 async def run():
     cfg = config.load()
-    cfg.timeframe, cfg.htf, cfg.strategy = "3m", "15m", "sniper"
-    cfg.trading_enabled, cfg.dry_run, cfg.min_score = True, True, 60
+    cfg.timeframe = "3m"
+    cfg.trading_enabled, cfg.dry_run = True, True
     tr = Trader(cfg, N(), None, None)
     tr.path = "/tmp/v46_test_state.json"; tr.paper = {}
-    total, sigs = {}, 0
-    for seed in range(1, 9):
-        a = synth(seed=seed, bar=cfg.bar_ms)
-        mem, smem = {}, {}
-        for end in range(450, 700):
-            w = a[max(0, end - 450):end]
-            res = engine.analyze(w, cfg.params, mem, cfg.bar_ms)
-            assert res is not None
-            for e, _ in res["events"]:
-                total[e] = total.get(e, 0) + 1
-            sn = sniper.evaluate(w, res, smem, cfg)
-            side, plan = sniper.pick(sn, cfg.min_score)
+    sigs, nl, ns, dt, calls = 0, 0, 0, 0.0, 0
+    blockers = {}
+    for seed in range(1, 31):
+        a = synth(seed=seed)
+        mem = {}
+        for end in range(600, 900):
+            t0 = time.perf_counter()
+            r = sniper.evaluate(a[:end], cfg, mem)
+            dt += time.perf_counter() - t0; calls += 1
+            assert r is not None
             await tr.on_bar(f"S{seed}", a[end - 1])
-            if side:
+            if r["side"]:
                 sigs += 1
-                assert (plan["sl"] < plan["entry"] < plan["tp1"]) if side == "LONG" else (plan["sl"] > plan["entry"] > plan["tp1"])
-                await tr.on_signal(f"S{seed}", side, res["close"], res["atr"], res["t"], res, plan)
-    print("Eventos detectados:")
-    for k, v in sorted(total.items()):
-        print(f"  {v:5d}  {k}")
-    print("Señales Sniper:", sigs, "| trades paper:", tr.stats, "| equity", round(tr.equity, 2))
-    print(engine.format_alert("TESTUSDT", "3m", [("Confirmed Bullish Breakout", "x")], res, "LONG",
-                              {"entry": 1.0, "sl": 0.99, "tp1": 1.015, "tp2": 1.03, "score": 80, "trigger": "Ruptura alcista"}))
-    # gestión parcial: TP1 -> break-even -> TP2
-    p = sim.new_pos("LONG", 100, 98, 103, 106, 1.0, 0, True, 0.05)
-    assert sim.step(p, [0, 0, 103.5, 99, 101, 0], 0.05)["fills"][0]["why"] == "TP1" and p["sl"] == 100
-    assert sim.step(p, [0, 0, 104, 100.5, 101, 0], 0.05)["closed"] is False
-    assert sim.step(p, [0, 0, 106.5, 101, 105, 0], 0.05)["closed"] is True
-    assert sum(total.values()) > 0
+                nl += r["side"] == "LONG"; ns += r["side"] == "SHORT"
+                assert r["sl"] < r["entry"] < r["tp1"] < r["tp2"] if r["side"] == "LONG" else r["sl"] > r["entry"] > r["tp1"] > r["tp2"]
+                await tr.on_signal(f"S{seed}", r["side"], r["entry"], r["atr"], r["t"], r, plan=(r["sl"], r["tp1"], r["tp2"]))
+                last = (f"S{seed}", r)
+            elif r["long_trig"] or r["short_trig"]:
+                for b in (r["block_long"] if r["long_trig"] else r["block_short"]):
+                    blockers[b] = blockers.get(b, 0) + 1
+    print(f"Sniper: {calls} evaluaciones, {dt / calls * 1000:.1f} ms/eval")
+    print(f"Señales con parámetros por defecto: {sigs} (LONG {nl} / SHORT {ns}) en 30 series x 300 velas")
+    print("Bloqueos con disparador:", dict(sorted(blockers.items(), key=lambda kv: -kv[1])[:6]))
+    print("Paper:", tr.stats, "equity", round(tr.equity, 2), "abiertas", len(tr.paper))
+    if sigs:
+        print(sniper.format_signal(*last[:1], "3m", last[1]))
+        print(sniper.why_text(last[0], last[1]))
+    assert sigs > 0, "ninguna señal en datos sintéticos"
+
+    # relajado: debe haber más señales
+    cfg.sniper = {"min_score": 55, "require_htf": False, "min_adx": 0}
+    n2 = 0
+    for seed in range(1, 11):
+        a = synth(seed=seed); mem = {}
+        for end in range(600, 900):
+            n2 += bool(sniper.evaluate(a[:end], cfg, mem)["side"])
+    print("Señales con filtros relajados:", n2)
+
+    # motor V46 antiguo sigue funcionando con 7 columnas
+    mem = {}
+    res = engine.analyze(synth()[:700], cfg.params, mem, cfg.bar_ms)
+    assert res is not None
+    # compatibilidad con 6 columnas
+    assert sniper.evaluate(synth()[:700, :6], cfg, {}) is not None
     print("OK")
 
 asyncio.run(run())
