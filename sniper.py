@@ -97,7 +97,6 @@ def squeeze(h, l, c):
 def evaluate(a, res, smem, cfg):
     """a: velas CERRADAS (n,6); res: salida de engine.analyze (events, atr...). Devuelve dict del Sniper."""
     t, o, h, l, c, v = (a[:, i] for i in range(6))
-    n = len(a)
     tn = float(t[-1])
     ms = cfg.bar_ms
     A = max(float(res["atr"]), 1e-12)
@@ -173,7 +172,9 @@ def evaluate(a, res, smem, cfg):
               "score": float(long_score), "trigger": smem.get("ln", "")}
     plan_s = {"entry": cl, "sl": cl + rs, "tp1": cl - rs * cfg.tp1_r, "tp2": cl - rs * cfg.tp2_r, "risk": rs,
               "score": float(short_score), "trigger": smem.get("sn", "")}
-    return {"long_ok": long_ok, "short_ok": short_ok, "long_score": float(long_score),
+    gates = {"bias": bias, "lt": bool(lt_recent), "st": bool(st_recent), "adx": adx_ok, "ext_l": bool(ext_l),
+             "ext_s": bool(ext_s), "up": bool(c[-1] > o[-1]), "dn": bool(c[-1] < o[-1])}
+    return {"gates": gates, "long_ok": long_ok, "short_ok": short_ok, "long_score": float(long_score),
             "short_score": float(short_score), "plan_long": plan_l, "plan_short": plan_s,
             "htf": bias, "squeeze": ("COMPRIMIDO" if sq_on else "LIBERADO" if sq_rel else "NORMAL"),
             "vwap": float(vw[-1]), "adx": float(adx) if np.isfinite(adx) else float("nan")}
@@ -186,3 +187,70 @@ def pick(sn, min_score):
     if sn["short_ok"] and sn["short_score"] >= min_score and sn["short_score"] > sn["long_score"]:
         return "SHORT", sn["plan_short"]
     return None, None
+
+
+STAGE_NAMES = ["Disparador", "Sesgo HTF", "ADX", "No extendido", "Vela a favor", "Puntuación"]
+SET_HINT = {"Disparador": "/set window 5", "Sesgo HTF": "/set htf off", "ADX": "/set adx 12",
+            "No extendido": "/set ext 2.5", "Vela a favor": "", "Puntuación": "/set min_score 60"}
+
+
+def htf_len(t, htf_ms):
+    """Nº de velas HTF completas disponibles (el sesgo necesita >= 52)."""
+    b = (np.asarray(t) // htf_ms).astype(np.int64)
+    return int(np.count_nonzero(b[1:] != b[:-1]))
+
+
+def reach(sn, cfg):
+    """Para cada lado (LONG, SHORT) devuelve cuántas etapas del embudo supera (0..6)."""
+    g, out = sn["gates"], []
+    for side, trig, ext, cand, sc, opp in (
+            (1, g["lt"], g["ext_l"], g["up"], sn["long_score"], sn["short_score"]),
+            (-1, g["st"], g["ext_s"], g["dn"], sn["short_score"], sn["long_score"])):
+        k = 1 if trig else 0
+        if k == 1 and (not cfg.require_htf or g["bias"] == side):
+            k = 2
+        if k == 2 and g["adx"]:
+            k = 3
+        if k == 3 and not ext:
+            k = 4
+        if k == 4 and cand:
+            k = 5
+        if k == 5 and sc >= cfg.min_score and sc > opp:
+            k = 6
+        out.append(k)
+    return out
+
+
+def missing(sn, cfg, side):
+    """Motivos por los que un lado (1 LONG, -1 SHORT) no es señal."""
+    g, m = sn["gates"], []
+    sc, opp = (sn["long_score"], sn["short_score"]) if side == 1 else (sn["short_score"], sn["long_score"])
+    if not (g["lt"] if side == 1 else g["st"]):
+        m.append("sin disparador")
+    if cfg.require_htf and g["bias"] != side:
+        m.append("sesgo HTF en contra" if g["bias"] == -side else "sesgo HTF neutral")
+    if not g["adx"]:
+        m.append("ADX bajo")
+    if g["ext_l"] if side == 1 else g["ext_s"]:
+        m.append("precio extendido")
+    if not (g["up"] if side == 1 else g["dn"]):
+        m.append("vela en contra")
+    if sc < cfg.min_score:
+        m.append(f"puntuación {sc:.0f}<{cfg.min_score:.0f}")
+    elif sc <= opp:
+        m.append("puntuación menor que la del lado opuesto")
+    return m
+
+
+def funnel_text(st, evals):
+    """st[1..7] contadores acumulados. Devuelve (texto, etapa que más descarta)."""
+    parts, prev, worst, wr = [], max(1, evals * 2), None, 1.0
+    for i, name in enumerate(STAGE_NAMES, start=1):
+        n = st[i]
+        parts.append(f"{name} {n}")
+        ratio = n / prev if prev else 1.0
+        if ratio < wr:
+            wr, worst = ratio, name
+        prev = n if n else prev
+    parts.append(f"SEÑALES {st[7]}")
+    return " → ".join(parts), worst

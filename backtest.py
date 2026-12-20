@@ -11,7 +11,6 @@ Los resultados son estimaciones pasadas: no garantizan nada a futuro.
 """
 import argparse
 import asyncio
-import copy
 import time
 from concurrent.futures import ProcessPoolExecutor
 

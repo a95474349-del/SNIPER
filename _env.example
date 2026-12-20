@@ -48,6 +48,9 @@ PARTIAL_AT_TP1=false
 # Salida por tiempo (velas) en paper/backtest
 MAX_TRADE_BARS=60
 
+# Cada N min, si no hubo señales, avisa con el filtro que mas descarta (0 = apagado)
+HEARTBEAT_MINUTES=60
+
 # ===== OPERATIVA =====
 # false = solo señales, no opera
 TRADING_ENABLED=false

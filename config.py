@@ -113,6 +113,7 @@ class Config:
     tp2_r: float = 3.0
     partial: bool = False             # True: 50 % en TP1 + break-even + resto en TP2 (solo paper/backtest)
     max_trade_bars: int = 60          # salida por tiempo (solo paper/backtest)
+    heartbeat_min: int = 60           # aviso "sin señales" con el motivo (0 = desactivado)
 
     @property
     def bar_ms(self):
@@ -196,6 +197,7 @@ def load() -> Config:
     c.tp2_r = _f("SNIPER_TP2_R", 3.0)
     c.partial = _b("PARTIAL_AT_TP1", False)
     c.max_trade_bars = _i("MAX_TRADE_BARS", 60)
+    c.heartbeat_min = _i("HEARTBEAT_MINUTES", 60)
     if c.strategy == "sniper":  # el sesgo HTF necesita ~60 velas HTF de historial
         need = int(60 * TF_MS[c.htf] / TF_MS[c.timeframe]) + 150
         c.history_bars = max(c.history_bars, min(need, 1400))

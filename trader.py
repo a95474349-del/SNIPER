@@ -3,7 +3,6 @@ import json
 import logging
 import math
 import os
-import time
 from datetime import datetime, timezone
 
 import sim

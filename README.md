@@ -54,6 +54,15 @@ LONG con un evento de `LONG_TRIGGERS` y confluencia ≥ 60; SHORT con `SHORT_TRI
 ## Comandos de Telegram
 `/start` `/status` `/positions` `/top` (mayor y menor confluencia) `/pause` `/resume`
 
+**Diagnóstico (si no salen señales):**
+- `/diag`: historial HTF listo, última vela recibida, errores y el **embudo de filtros** (cuántas evaluaciones superan cada
+  etapa: disparador → sesgo HTF → ADX → no extendido → vela a favor → puntuación → señal) y cuál descarta más.
+- `/cand`: las 8 monedas más cerca de dar señal y qué les falta.
+- `/set min_score 60` · `/set htf off` · `/set adx 12` · `/set ext 2.5` · `/set window 5` · `/set cooldown 4` y `/get`:
+  cambian parámetros en vivo (se pierden al reiniciar; para fijarlos usa las variables de Railway).
+- Cada `HEARTBEAT_MINUTES` (60) sin señales recibes un aviso con el filtro culpable y qué `/set` probar.
+  También avisa si no llegan velas o si hay errores repetidos.
+
 ## Notas honestas
 - El código fuente original de `v46bot` no estaba en los archivos recibidos, así que esto es una **reimplementación**: la lógica es equivalente en espíritu pero **no idéntica** al Pine original (18 eventos en lugar de 35; sin Price Meter ni eventos intrabarra "Reached").
 - Medias, VWAP y perfil de volumen se calculan sobre el timeframe configurado.
